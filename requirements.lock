@@ -1,0 +1,15 @@
+# SecureFile v6 Sovereign MAX - Pinned Build & Runtime Dependencies (reproducible lock)
+
+cryptography==50.0.2
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
+cffi==2.1.1
+pycparser==3.12
+pycryptodome==4.6.0
+Cython==3.3.2
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
+altgraph==0.17.5
+pefile==2024.8.26
+pywin32-ctypes==0.2.3
+packaging==26.4

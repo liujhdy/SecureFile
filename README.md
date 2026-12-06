@@ -1,73 +1,88 @@
-# SecureFile v5.0 (Security MAX)
+# SecureFile v6.0 (Sovereign MAX)
 
-**Windows 本地离线高安全文件加解密客户端** —— 支持六算法多层自定义级联、三重异构内存硬化 KDF、混合后量子公钥加密与数字签名、Shamir $(M, N)$ 门限密钥分片、零魔数全盲隐身容器与双密码抗胁迫隐蔽容器，并支持通过 Cython + MinGW-w64 GCC 编译为去符号原生机器码（`.pyd`）单文件可执行程序。
+**Windows 本地离线极限安全文件加解密客户端** —— 严格遵循字节级协议规范 [`SPEC.md`](SPEC.md)，提供 **Plan A (`v6.0.a` · C11 微核 + OpenSSL/Rust)** 与 **Plan B (`v6.0.b` · 纯 Rust PyO3 核心)** 双引擎并行实现，两版产物在磁盘密文格式上 **100% 逐字节互通**，并完整保留对 `v1`–`v5` 历史 `.sfenc` 文件的只读向下兼容。
 
 ---
 
-## 核心安全特性
+## 双引擎版本对比 (`v6.0.a` vs `v6.0.b`)
 
-| 安全维度 | 技术实现 |
+| 发行版本 | 核心密码引擎 | 内存安全与清零机制 | 适用场景 | 密文互通 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`v6.0.a`** (`SecureFile-v6.0.a.exe`) | **Plan A**：C11 物理锁页微核 (`secure_mem.dll`) + `cryptography 50.0.2` (OpenSSL/Rust) + Cython AOT 原生 `.pyd` | `VirtualAlloc` + `VirtualLock` + `RtlSecureZeroMemory` + C11 无分支常量时间原语 | 轻量依赖、无需 Rust 工具链即可源码复现编译 | **100% 互通** |
+| **`v6.0.b`** (`SecureFile-v6.0.b.exe` / 默认 `SecureFile.exe`) | **Plan B（推荐）**：纯 Rust PyO3 原生引擎 (`securefile_rust.pyd`：`zeroize` / `subtle` / `fips203` / `fips204`) + C11 微核 + Cython AOT `.pyd` | 核心加密、KDF、Shamir、后量子全程脱离 Python 堆，Rust `LockedVec` (`VirtualLock` + `Drop` 强制 `zeroize`) | 极致内存安全、零 Python 不可变敏感对象残留、更高多层吞吐 | **100% 互通** |
+
+---
+
+## v6 核心安全架构
+
+| 安全维度 | 技术实现（详见 [`SPEC.md`](SPEC.md)） |
 | :--- | :--- |
-| **六种跨流派对称算法级联** | `AES-256-GCM`、`XChaCha20-Poly1305`（192-bit 扩展 Nonce）、`AES-256-GCM-SIV`（RFC 8452 抗 Nonce 误用）、`Salsa20/20`、`Camellia-256-CFB`、`SM4-CTR`（国密 GB/T 32907）。支持 1~50 层自由组合，每层算法执行顺序由密钥动态派生。 |
-| **三重异构内存硬化 KDF** | 链式 `Argon2id`（$L$ 层串行依赖）→ `scrypt`（64~128 MiB）→ `PBKDF2-HMAC-SHA3-512`（10 万轮），经 `HKDF-SHA512` 域分离融合；所有输入采用严格长度前缀编码消除拼接碰撞。提供最高 **极限 MAX（1.5 GiB + 128 MiB）** 档位。 |
-| **混合后量子加密与数字签名** | NIST FIPS 203 `ML-KEM-1024`（NIST Level 5 抗量子）⊕ `X25519` 双重混合密钥封装 + `Ed25519` 发送方签名认证（`.sfpub` / `.sfsec`）。私钥文件使用 `Argon2id + scrypt` + `AES-256-GCM-SIV` 保护。 |
-| **Shamir $(M, N)$ 门限分片** | 基于 $GF(2^8)$ 无查表比特循环拉格朗日插值，支持 $2 \le M \le N \le 16$ 将 512 位主密钥拆分为多份 `.sfshare`，凑齐 $M$ 份方可解密，少于 $M$ 份泄露零信息。 |
-| **零魔数隐身 & 双密码抗胁迫容器** | 无任何文件头魔数的纯随机 `.dat` 容器；抗胁迫模式下同一容器独立容纳外层伪装文件与内层真实机密文件，解密端恒定对双槽位执行等工作量三重 KDF，防计时侧信道与存在性取证。 |
-| **流式完整性与隐私保护** | `256 B ~ 64 KiB` 随机尾部填充隐藏真实大小；支持加密内嵌原文件名（解密前严格清洗防路径穿越）；每块独立 `HMAC-SHA3-256` + 末尾 64 字节 `HMAC-SHA3-512` 全流汇总尾标；上电密码学自检（KAT）与加密写盘回读校验。 |
-| **Windows 系统与进程加固** | 进程内核 DACL 收紧阻断同账户跨进程 `PROCESS_VM_READ`；`VirtualLock` 物理内存锁定与确定性 `memset` 清零；反调试器检测拦截；`SetWindowDisplayAffinity` 防截屏/防录屏；随机布局防钩子软键盘；无剪贴板高熵口令生成器；可选本机 DPAPI 账户绑定与 3 轮原文件粉碎。 |
-| **原生编译防反编译** | 通过 `build_native.py` 将全部核心与 UI 模块编译为剥离调试符号与注释的 x86-64 原生 `.pyd` 扩展再打包，`PYZ.pyz` 内不留任何业务字节码。 |
-| **向下兼容** | 完整支持解密 `v1`、`v2`、`v3`、`v4` 历史版本 `.sfenc` 文件。 |
+| **零弱层全认证六算法级联** | 覆盖 SPN、ARX、ISO Feistel 与国密流派：`AES-256-GCM`、`XChaCha20-Poly1305`（RFC HChaCha20 192-bit Nonce）、`Salsa20/20 + EtM`、`Camellia-256-CBC (PKCS#7) + EtM`、`SM4-CTR + EtM`、`AES-256-GCM-SIV`。支持 **1–50 层**密钥派生 Fisher-Yates 动态乱序；所有非 AEAD 层强制独立 64B 密钥 `Encrypt-then-MAC (HMAC-SHA3-512)`；**最内层固定 `AES-256-GCM-SIV` + 最外层固定 `XChaCha20-Poly1305` 双 AEAD 封口**；每个 `(layer_idx, alg_id, chunk_idx, is_last)` 均经 `HKDF-SHA3-512` 独立派生密钥与 Nonce/IV。 |
+| **三重异构内存硬化 KDF** | 链式 `Argon2id`（$L$ 层串行依赖，最高 **1.5 GiB**）→ `scrypt`（最高 **128 MiB**）→ `PBKDF2-HMAC-SHA3-512`（最高 **20 万轮**，轮数显式写入文件头并绑定 AAD），全链路经 `HKDF-SHA3-512` 域分离强融合；生产环境强制参数下限（`Argon2 >= 64 MiB`、`scrypt >= 32 MiB`、`PBKDF2 >= 100,000`），阻断降级攻击。 |
+| **五因素全部同时叠加** | 支持同时启用 **① 高熵主密码 + ② 4096B 离线密钥文件 (`.key`) + ③ Shamir v2 门限分片 (`.sfshare`) + ④ 混合后量子公钥 (`.sfpub v2`) + ⑤ Windows 本机 DPAPI**，经规范长度前缀五因素帧编码，零拼接歧义。 |
+| **NIST Level 5 混合后量子与双签名** | **混合 KEM**：NIST FIPS 203 `ML-KEM-1024` + `X25519`（显式拒绝全零点），通过标准 **Transcript-Bound `HKDF-SHA3-512` 组合器** 绑定密文、临时公钥、静态公钥与 `key_id`。<br>**混合双签名**：`Ed25519` + NIST FIPS 204 `ML-DSA-87`（4707 字节）同时签发与严格双验，覆盖完整加密头与 64B 全局滚动尾标。 |
+| **Pass-1 零明文落盘预验证** | 解密先以纯只读模式扫描全部块长边界、每块 64B `HMAC-SHA3-512`、全局滚动 64B 尾标、精确 EOF 与混合双签名；**任意 1 比特篡改均在明文写盘前立即拦截**，绝不向磁盘泄露哪怕 1 字节未认证明文。 |
+| **Shamir v2 门限分片 (`.sfshare`)** | 严格无分支常量时间 $GF(2^8)$ 运算（零查表、固定加法链求逆）；内嵌不可伪造主秘密根承诺 `secret_commit`；传入分片数 $> M$ 时自动多项式交叉检验全部多余分片，捕获投毒分片。 |
+| **定容随机槽位隐身 & 双密码抗胁迫** | 零魔数纯随机 `.dat` 容器，总大小固定对齐至标准容量桶（`1 / 4 / 16 / 64 / 256 MiB`），单文件隐身与双密码抗胁迫共享完全一致的几何结构；外/内层随机落入 Slot 0/1（`slot_idx` 绑定 AAD 阻止跨槽位移植）及 4 KiB 对齐随机非重叠偏移；解密恒定对双槽位跑完同等三重 KDF 并统一模糊错误响应。 |
+| **Windows 系统与内存加固** | 显式 64 位 Win32 原型；精确当前用户 SID 进程内核 DACL (`0x101001`) 阻断 `PROCESS_VM_READ` 与 `PROCESS_QUERY_INFORMATION`；`SetProcessWorkingSetSizeEx` 提升锁页配额；三重反调试（含内核 `NtQueryInformationProcess(ProcessDebugPort)`）；`SetWindowDisplayAffinity` 防截屏；随机布局软键盘；禁复制无剪贴板口令生成器；硬编码 11 组固定测试向量上电 KAT；原子防覆盖文件名还原与完整 Unicode Bidi 字符清洗。 |
+| **原生防反编译与可复现构建** | `build_native.py` 启用加固编译参数（`DEP / ASLR / High-Entropy-VA / -fno-ident / --no-insert-timestamp`）将全部 9 个业务/兼容模块 AOT 编译为去符号 `.pyd`，锁定依赖 `requirements.lock` 与 `rust_core/Cargo.lock`，并输出含 SHA-256 / SHA3-256 校验和的 `BUILD_MANIFEST.json`。 |
 
 ---
 
 ## 目录结构
 
-| 文件 | 说明 |
+| 文件 / 目录 | 说明 |
 | :--- | :--- |
-| `app.py` | 图形界面客户端（4 标签页：解密 / 加密 / 抗胁迫隐蔽容器 / 密钥工坊）、软键盘与口令生成器 |
-| `crypto_core.py` | v5 核心加密协议（6 算法级联、三重 KDF、PQC/Shamir 集成、隐身/抗胁迫容器、KAT 与回读校验） |
-| `win_security.py` | Windows 系统加固（进程 DACL 锁定、反调试、`VirtualLock`、DPAPI、防截屏、3 轮文件粉碎） |
-| `pqc_keys.py` | `ML-KEM-1024` ⊕ `X25519` 混合封装与 `Ed25519` 签名模块（`.sfpub` / `.sfsec`） |
-| `shamir_split.py` | $GF(2^8)$ Shamir $(M, N)$ 门限分片与恢复模块（`.sfshare`） |
-| `legacy.py` / `legacy_v3.py` / `legacy_v4.py` | v1 / v2 / v3 / v4 历史格式解密兼容模块 |
-| `test_core.py` | 全面安全与回归测试套件 |
-| `build_native.py` | Cython + MinGW-w64 GCC 原生机器码编译与单文件打包脚本 |
+| `SPEC.md` | SecureFile v6 精确到字节级的完整密码学协议规范 |
+| `rust_core/` | Plan B 纯 Rust PyO3 原生密码核心源码与 `Cargo.lock` |
+| `secure_mem.c` | Plan A / 公共 C11 物理锁页微核与常量时间密码原语 (`VirtualLock` / `HChaCha20` / `Salsa20` / `GF(2^8)`) |
+| `crypto_core.py` | v6 协议核心（Plan A 实现 + Plan B Rust 透明桥接 + 11 组固定向量 KAT + v1–v5 路由） |
+| `win_security.py` | Windows 64 位系统加固（精确 SID DACL、三重反调试、工作集提升、`LockedBuf`、DPAPI、防截屏、文件粉碎） |
+| `pqc_keys.py` | 混合后量子密钥对 v2（`ML-KEM-1024 + X25519 + Ed25519 + ML-DSA-87`，含 v1 只读兼容） |
+| `shamir_split.py` | Shamir v2 无分支 $GF(2^8)$ 门限分片与多项式交叉检验（含 v1 只读兼容） |
+| `app.py` | v6 图形界面客户端（五因素同时选择、定容隐身/抗胁迫管理、密钥工坊 v2、`--selftest`） |
+| `legacy.py` / `legacy_v3.py` / `legacy_v4.py` / `legacy_v5.py` | `v1`–`v5` 历史 `.sfenc` 只读解密兼容层（已移除全部旧加密函数） |
+| `test_core.py` / `test_vectors_legacy.py` | 9 大极限红队对抗测试套件与 `v1`–`v5` 黄金兼容性测试向量 |
+| `build_native.py` / `requirements.lock` | 双变体 (`--variant a|b|all`) 原生 AOT 打包与可复现依赖锁定 |
 
 ---
 
 ## 快速使用
 
 ### 1. 直接使用（Windows 64 位）
-从本仓库 **GitHub Releases** 下载单文件 `SecureFile.exe` 双击即可离线运行（无需安装 Python）。
-可通过内置自检命令行验证全部密码学与系统加固组件：
+从本仓库 **GitHub Releases** 下载单文件可执行程序（推荐 `SecureFile-v6.0.b.exe` 纯 Rust 核心版，或轻量版 `SecureFile-v6.0.a.exe`）双击即可离线运行：
 
 ```powershell
-SecureFile.exe --selftest report.txt
+# 运行内置全栈自检（验证 DACL、WorkingSet、11 组 KAT、五因素、双签名、Pass-1 零落盘与双密码容器）
+.\SecureFile-v6.0.b.exe --selftest report.txt
 Get-Content report.txt
 ```
 
-### 2. 从源码运行与测试
-环境要求：Windows 10/11 (x64)，Python 3.11+。
+### 2. 从源码运行与红队对抗测试
+环境要求：Windows 10/11 (x64)，Python 3.11+；编译 Plan A 需 MinGW-w64 GCC，编译 Plan B 另需 Rust (`stable-x86_64-pc-windows-gnu`)。
 
 ```powershell
-pip install -r requirements.txt
+pip install -r requirements.lock
 python test_core.py
 python app.py
 ```
 
-### 3. 编译防反编译原生 EXE
-需安装 MinGW-w64（默认路径 `C:\mingw64\bin\gcc.exe`，可在 `build_native.py` 中按实际路径修改）：
+### 3. 可复现构建原生 EXE（Plan A & Plan B）
 
 ```powershell
-python build_native.py
-```
+# 同时构建 dist\SecureFile-v6.0.a.exe、dist\SecureFile-v6.0.b.exe、dist\SecureFile.exe 与 dist\BUILD_MANIFEST.json
+python build_native.py --variant all
 
-编译产物位于 `dist\SecureFile.exe`。
+# 或单独构建指定变体
+python build_native.py --variant a
+python build_native.py --variant b
+```
 
 ---
 
-## 安全边界与使用提醒
+## 安全边界与诚实风险披露
 
-- **妥善备份凭据**：遗忘密码、丢失密钥文件或凑不齐足够数量的门限分片时，在数学上**无法恢复**密文内容。
-- **本机 DPAPI 绑定限制**：勾选「仅限本机当前 Windows 账户解密」后，重装系统、更换电脑或重置 Windows 账户凭据将导致无法解密；跨设备文件请勿勾选此项。
-- **物理与内核威胁边界**：任何在通用联网操作系统上运行的软件都无法防御已取得内核驱动（Ring 0）控制权的木马或物理硬件窃听设备；极端敏感场景建议在断网离线环境配合全盘加密使用。
+1. **SSD / NVMe 闪存覆写局限**：现代固态硬盘内置闪存转换层（FTL）、磨损均衡与预留空间机制，软件级多轮覆写（`shred_file`）**无法保证物理闪存颗粒中不残留历史明文副本**。处理极高敏感明文文件时，请务必将操作目录置于全盘加密卷（如 BitLocker / VeraCrypt）内，并在加密完成后依赖全盘加密消除静态残留。
+2. **本机 DPAPI 换机永久锁死风险**：勾选「仅限本机当前 Windows 账户解密」会将解封密钥绑定至当前机器与当前 Windows 账户的 DPAPI 凭据体系。**重装系统、更换电脑硬件、或重置 Windows 账户密码/凭据后，该密文在数学上将永久无法解密**；跨设备归档或长期备份请勿勾选此项。
+3. **口令与凭据不可恢复性**：遗忘主密码、丢失离线密钥文件、丢失后量子私钥或凑不齐 $M$ 份 Shamir 门限分片时，**不存在任何后门或恢复手段**。请离线纸质抄录高熵口令，切勿手机拍照或通过联网剪贴板传递。
+4. **操作系统内核（Ring 0）与物理边界**：任何运行在通用操作系统用户态的加密软件均无法抵御已获 Ring 0 内核控制权的木马、物理硬件键盘记录器或实时 DMA/冷启动内存窃取；国家级高危威胁场景下请在断网气隙离线主机中执行敏感加解密操作。

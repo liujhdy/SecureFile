@@ -273,62 +273,7 @@ def estimate_seconds(bench, size_bytes, layers, algs, level):
     return (kdf + data) * 1.15 + 0.5   # 留 15% 余量
 
 
-# ======================================================== 加密
-def encrypt_file(in_path, out_path, password: bytearray, keyfile=None, layers=3,
-                 algs=None, level=DEFAULT_LEVEL, progress=None, params=None, chunk=DEFAULT_CHUNK):
-    algs = sorted(set(algs or ALL_ALGS))
-    if not algs or any(a not in ALGORITHMS for a in algs):
-        raise CryptoError("至少选择一种加密算法")
-    if not 1 <= layers <= MAX_LAYERS:
-        raise CryptoError(f"层数必须在 1~{MAX_LAYERS} 之间")
-    t, m, p = params or SECURITY_LEVELS[level]
-    progress = progress or (lambda *a: None)
-    kf = hash_keyfile(keyfile) if keyfile else None
-
-    salt = secrets.token_bytes(32)
-    pub = struct.pack(PUB_FMT, MAGIC, VERSION, FLAG_KEYFILE if kf else 0, layers, t, m, p, salt)
-    prefix = secrets.token_bytes(7)
-    cfg_pt = (bytes([len(algs)]) + bytes(algs).ljust(8, b"\x00") + struct.pack(">I", chunk)
-              + prefix + secrets.token_bytes(CFG_PT_LEN - 20))
-
-    kdf_share = 0.5 if os.path.getsize(in_path) > 0 else 0.95
-    masters = _chain_kdf(password, kf, salt, layers, t, m, p,
-                         lambda f, s: progress(f * kdf_share, s))
-    keys = _Keys(masters, pub)
-    tmp = _tmp_path(out_path)
-    try:
-        cfg_nonce = secrets.token_bytes(12)
-        header = pub + cfg_nonce + ChaCha20Poly1305(keys.cfg).encrypt(cfg_nonce, cfg_pt, pub)
-        plan = keys.build(algs)
-        total = max(os.path.getsize(in_path), 1)
-        done = 0
-        with open(in_path, "rb") as fin, open(tmp, "wb") as fout:
-            fout.write(header)
-            counter = 0
-            cur = fin.read(chunk)
-            while True:
-                nxt = fin.read(chunk)
-                last = len(nxt) == 0
-                n16 = _nonce16(prefix, counter, last)
-                data = cur
-                for layer in plan:
-                    for a, k in layer:
-                        data = ALGORITHMS[a][4](k, n16, data, header)
-                fout.write(data + _chunk_mac(keys.mac, header, counter, last, data))
-                done += len(cur)
-                progress(kdf_share + (1 - kdf_share) * done / total,
-                         f"{layers} 层 × {len(algs)} 算法 级联加密中…")
-                if last:
-                    break
-                cur, counter = nxt, counter + 1
-            fout.flush()
-            os.fsync(fout.fileno())
-        os.replace(tmp, out_path)
-    except Exception:
-        _secure_delete(tmp)
-        raise
-    finally:
-        keys.wipe()
+# 只读解密兼容层（已移除 v3 加密入口）
 
 
 # ======================================================== 解密

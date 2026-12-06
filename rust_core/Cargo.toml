@@ -1,0 +1,45 @@
+[package]
+name = "securefile_rust"
+version = "6.0.0"
+edition = "2021"
+description = "SecureFile v6 Sovereign MAX - Pure Rust PyO3 Cryptographic Core (Plan B)"
+
+[lib]
+name = "securefile_rust"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.24", features = ["extension-module", "abi3-py311", "generate-import-lib"] }
+zeroize = { version = "1.8", features = ["derive"] }
+subtle = "2.6"
+getrandom = "0.2"
+hex = "0.4"
+
+sha3 = "0.10"
+hmac = "0.12"
+hkdf = "0.12"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+scrypt = { version = "0.11", default-features = false }
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+
+aes-gcm = "0.10"
+aes-gcm-siv = "0.11"
+chacha20poly1305 = "0.10"
+salsa20 = "0.10"
+camellia = "0.1"
+sm4 = "0.5"
+cbc = { version = "0.1", features = ["alloc"] }
+ctr = "0.9"
+cipher = "0.4"
+
+x25519-dalek = { version = "2.0", features = ["static_secrets", "zeroize"] }
+ed25519-dalek = { version = "2.1", features = ["zeroize"] }
+fips203 = "0.4.3"
+fips204 = "0.4.6"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

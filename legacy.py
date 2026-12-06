@@ -199,69 +199,7 @@ def is_encrypted(path: str) -> bool:
     return bool(info and info["version"] in (1, 2))
 
 
-# ---------------------------------------------------------------- 加密
-def _encrypt_layer(in_path, out_path, password, kf_digest, layer, t, m, p, chunk, progress, label):
-    salt = secrets.token_bytes(32)
-    prefix = secrets.token_bytes(7)
-    flags = FLAG_KEYFILE if kf_digest is not None else 0
-    pre = struct.pack(V2_PRE_FMT, MAGIC, 2, flags, layer, t, m, p, salt, prefix, chunk)
-
-    progress(0, f"{label}正在派生密钥（Argon2id {m // 1024} MiB）…")
-    k_aes, k_cc, k_commit = _derive_v2(password, kf_digest, salt, t, m, p)
-    try:
-        header = pre + _commit(k_commit, pre)
-        aes, cc = AESGCM(bytes(k_aes)), ChaCha20Poly1305(bytes(k_cc))
-        total = max(os.path.getsize(in_path), 1)
-        done = 0
-        with open(in_path, "rb") as fin, open(out_path, "wb") as fout:
-            fout.write(header)
-            counter = 0
-            cur = fin.read(chunk)
-            while True:
-                nxt = fin.read(chunk)
-                last = len(nxt) == 0
-                n = _nonce(prefix, counter, last)
-                fout.write(cc.encrypt(n, aes.encrypt(n, cur, header), header))
-                done += len(cur)
-                progress(done / total, f"{label}级联加密中…")
-                if last:
-                    break
-                cur, counter = nxt, counter + 1
-            fout.flush()
-            os.fsync(fout.fileno())
-    finally:
-        for k in (k_aes, k_cc, k_commit):
-            _wipe(k)
-
-
-def encrypt_file(in_path, out_path, password: bytearray, keyfile=None, layers=1,
-                 level=DEFAULT_LEVEL, progress=None, params=None, chunk=DEFAULT_CHUNK):
-    """params=(t,m,p) 可覆盖安全等级（测试用）。"""
-    if not 1 <= layers <= MAX_LAYERS:
-        raise CryptoError(f"层数必须在 1~{MAX_LAYERS} 之间")
-    t, m, p = params or SECURITY_LEVELS[level]
-    kf = hash_keyfile(keyfile) if keyfile else None
-    progress = progress or (lambda *a: None)
-
-    temps = []
-    src = in_path
-    try:
-        # 由内向外：第 1 次加密的 layer=1，最外层 layer=layers
-        for i in range(1, layers + 1):
-            dst = _tmp_path(out_path)
-            temps.append(dst)
-            label = f"[第 {i}/{layers} 层] " if layers > 1 else ""
-            _encrypt_layer(src, dst, password, kf, i, t, m, p, chunk,
-                           lambda f, s: progress((i - 1 + f) / layers, s), label)
-            if src != in_path:
-                _secure_delete(src)       # 中间层密文无需保留
-                temps.remove(src)
-            src = dst
-        os.replace(src, out_path)
-        temps.remove(src)
-    finally:
-        for tp in temps:
-            _secure_delete(tp)
+# 只读解密兼容层（已移除 v2 加密入口）
 
 
 # ---------------------------------------------------------------- 解密
