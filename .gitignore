@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.pyd
+*.c
+*.so
+build/
+build_native_stage/
+dist/
+*.spec
+*.part
+*.tmp
+*.key
+*.sfsec
+*.sfpub
+*.sfshare
+*.sfenc
+*.dat

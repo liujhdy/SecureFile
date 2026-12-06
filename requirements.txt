@@ -1,0 +1,5 @@
+cryptography>=50.0.0
+argon2-cffi>=23.1.0
+pycryptodome>=3.20.0
+cython>=3.0.0
+pyinstaller>=6.0.0
